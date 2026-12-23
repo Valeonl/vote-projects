@@ -1,7 +1,7 @@
 // Настройки голосования. После развёртывания Google Apps Script
 // вставьте его URL (…/exec) в SCRIPT_URL и сделайте commit.
 window.VOTE_CONFIG = {
-  SCRIPT_URL: "",
+  SCRIPT_URL: "https://script.google.com/macros/s/AKfycbxtB7PQl2Xw6fy7CMqIa-LncDFy_p1FzfUL8ZhnVVlbPz-kmWllUz6iQk2Xy0nJbdM4/exec",
 
   // SHA-256 ключей — сами ключи в публичном репозитории не хранятся.
   ADMIN_KEY_SHA256: "83416ae140fadcb26d53d439975bfe21b41e6da93a021a07532151815512f6ad",
