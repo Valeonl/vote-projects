@@ -18,6 +18,12 @@ var VOTES_SHEET = 'Голоса';
 var HEADERS = ['Время', 'Раунд', 'Проект №', 'Название проекта', 'IP', 'Браузер'];
 var DURATION_DEFAULT = 120;             // секунд
 
+// Сколько голосов разрешено с одного IP за раунд.
+// 1  — строго: один голос с адреса (по умолчанию);
+// 0  — IP не проверяется, защита только по браузеру (нужно, если голосуют
+//      из общей Wi-Fi-сети или мобильного оператора за NAT — там IP общий).
+var IP_LIMIT = 1;
+
 // ---------- точки входа ----------
 
 function doGet(e) {
@@ -124,17 +130,18 @@ function doVote(p) {
 
   var sh = sheet();
   var last = sh.getLastRow();
+  var ipMatches = 0;
   if (last > 1) {
     var rows = sh.getRange(2, 1, last - 1, HEADERS.length).getValues();
     for (var i = 0; i < rows.length; i++) {
       if (Number(rows[i][1]) !== st.round) continue;
       var rowIp = String(rows[i][4] || '').trim();
       var rowVid = String(rows[i][5] || '').trim();
-      if ((ip && rowIp && rowIp === ip) || (vid && rowVid && rowVid === vid)) {
-        return { ok: false, code: 'already' };
-      }
+      if (vid && rowVid && rowVid === vid) return { ok: false, code: 'already' };
+      if (ip && rowIp && rowIp === ip) ipMatches++;
     }
   }
+  if (IP_LIMIT > 0 && ip && ipMatches >= IP_LIMIT) return { ok: false, code: 'already' };
 
   sh.appendRow([new Date(), st.round, choice, String(p.title || ''), ip, vid]);
   return { ok: true };
