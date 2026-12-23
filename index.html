@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Голосование за проект</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">Голосование за проект</div>
+
+  <!-- сервис ещё не подключён -->
+  <section id="screen-config" class="card center" hidden>
+    <div class="wait-emoji">🛠</div>
+    <h1>Голосование ещё не настроено</h1>
+    <p class="sub">Не указан адрес сервиса учёта голосов (SCRIPT_URL в config.js).</p>
+  </section>
+
+  <!-- ожидание старта / голосование завершено -->
+  <section id="screen-wait" class="card" hidden>
+    <div class="center">
+      <div class="wait-emoji" id="wait-emoji">⏳</div>
+      <h1 id="wait-title">Голосование ещё не начато</h1>
+      <p class="sub" id="wait-sub">Как только ведущий запустит голосование, эта страница обновится сама.</p>
+    </div>
+    <div class="projects" id="wait-projects"></div>
+    <div class="center"><span class="wait-hint"><span class="pulse"></span><span id="wait-pulse">Ожидаем запуск</span></span></div>
+  </section>
+
+  <!-- голосование открыто -->
+  <section id="screen-vote" class="card" hidden>
+    <div class="row" style="justify-content:space-between;align-items:center;">
+      <h1 style="margin:0;">Выберите проект</h1>
+      <div class="clock" id="clock" style="font-size:22px;">02:00</div>
+    </div>
+    <div class="timerbar"><i id="timerbar"></i></div>
+    <div class="projects" id="vote-projects"></div>
+    <button class="btn" id="btn-vote" disabled>Отдать голос</button>
+    <div class="notice center" id="vote-msg"></div>
+  </section>
+
+  <!-- голос принят -->
+  <section id="screen-done" class="card center" hidden>
+    <div class="big-ok" id="done-emoji">✅</div>
+    <h1 id="done-title">Голос принят</h1>
+    <p class="sub" id="done-sub"></p>
+    <div class="notice" id="done-note">Спасибо! Результаты появятся на экране ведущего.</div>
+  </section>
+</div>
+
+<script src="config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/demo.js"></script>
+<script>
+(function () {
+  var V = window.VOTE, C = V.config;
+
+  var el = {
+    config: document.getElementById("screen-config"),
+    wait: document.getElementById("screen-wait"),
+    vote: document.getElementById("screen-vote"),
+    done: document.getElementById("screen-done"),
+    waitEmoji: document.getElementById("wait-emoji"),
+    waitTitle: document.getElementById("wait-title"),
+    waitSub: document.getElementById("wait-sub"),
+    waitPulse: document.getElementById("wait-pulse"),
+    waitProjects: document.getElementById("wait-projects"),
+    voteProjects: document.getElementById("vote-projects"),
+    btnVote: document.getElementById("btn-vote"),
+    voteMsg: document.getElementById("vote-msg"),
+    clock: document.getElementById("clock"),
+    timerbar: document.getElementById("timerbar"),
+    doneEmoji: document.getElementById("done-emoji"),
+    doneTitle: document.getElementById("done-title"),
+    doneSub: document.getElementById("done-sub"),
+    doneNote: document.getElementById("done-note")
+  };
+
+  var state = null;       // {phase, round, endsAt, duration}
+  var offset = 0;         // serverNow - Date.now()
+  var selected = 0;
+  var submitting = false;
+  var lastPhase = "";
+
+  function now() { return Date.now() + offset; }
+
+  function votedKey(round) { return "vp_voted_" + round; }
+  function getVoted(round) {
+    try { var v = localStorage.getItem(votedKey(round)); return v ? Number(v) : 0; } catch (e) { return 0; }
+  }
+  function setVoted(round, choice) {
+    try { localStorage.setItem(votedKey(round), String(choice || -1)); } catch (e) {}
+  }
+
+  function show(screen) {
+    [el.config, el.wait, el.vote, el.done].forEach(function (s) { s.hidden = (s !== screen); });
+  }
+
+  function renderProjects(container, interactive) {
+    if (interactive) {
+      if (container.__renderedKey === selected) return;
+    }
+    container.__renderedKey = interactive ? selected : null;
+    container.innerHTML = "";
+    C.CANDIDATES.forEach(function (c) {
+      var b = document.createElement(interactive ? "button" : "div");
+      b.className = "opt" + (interactive ? "" : " disabled") + (interactive && selected === c.id ? " selected" : "");
+      b.innerHTML =
+        '<span class="num">' + (interactive ? c.id : "") + '</span>' +
+        '<span class="emoji">' + c.emoji + '</span>' +
+        '<span class="label">' + V.escapeHtml(c.title) + '</span>';
+      if (interactive) {
+        b.type = "button";
+        b.addEventListener("click", function () {
+          if (submitting) return;
+          selected = c.id;
+          container.querySelectorAll(".opt").forEach(function (x) { x.classList.remove("selected"); });
+          b.classList.add("selected");
+          container.__renderedKey = selected;
+          el.btnVote.disabled = false;
+          el.voteMsg.textContent = "";
+        });
+      }
+      container.appendChild(b);
+    });
+  }
+
+  function render() {
+    if (!state) return;
+    var phase = state.phase;
+    var round = state.round;
+    var voted = getVoted(round);
+
+    if (phase === "open" && now() <= state.endsAt) {
+      if (voted) { showDone(voted > 0 ? voted : 0, round, true); return; }
+      show(el.vote);
+      if (lastPhase !== "open") { selected = 0; el.btnVote.disabled = true; el.voteMsg.textContent = ""; }
+      renderProjects(el.voteProjects, true);
+      updateClock();
+      return;
+    }
+
+    if (phase === "closed" || (phase === "open" && now() > state.endsAt)) {
+      if (voted) { showDone(voted > 0 ? voted : 0, round, true); return; }
+      el.waitEmoji.textContent = "🏁";
+      el.waitTitle.textContent = "Голосование завершено";
+      el.waitSub.textContent = "Вы не успели проголосовать. Результаты — на экране ведущего.";
+      el.waitPulse.textContent = "Голосование закрыто";
+      el.waitProjects.innerHTML = "";
+      renderProjects(el.waitProjects, false);
+      show(el.wait);
+      return;
+    }
+
+    // idle
+    el.waitEmoji.textContent = "⏳";
+    el.waitTitle.textContent = "Голосование ещё не начато";
+    el.waitSub.textContent = "Как только ведущий запустит голосование, эта страница обновится сама.";
+    el.waitPulse.textContent = "Ожидаем запуск";
+    el.waitProjects.innerHTML = "";
+    renderProjects(el.waitProjects, false);
+    show(el.wait);
+  }
+
+  function showDone(choice, round, fromStorage) {
+    var c = V.candidateById(choice);
+    el.doneEmoji.textContent = "✅";
+    el.doneTitle.textContent = "Голос принят";
+    el.doneSub.innerHTML = c
+      ? "Вы выбрали: <b>" + V.escapeHtml(c.title) + "</b>"
+      : "Вы уже голосовали в этом раунде.";
+    el.doneNote.textContent = "Спасибо! Результаты появятся на экране ведущего.";
+    show(el.done);
+  }
+
+  function updateClock() {
+    if (!state) return;
+    var left = state.endsAt - now();
+    el.clock.textContent = V.fmtClock(left);
+    var pct = state.duration ? Math.max(0, Math.min(100, (left / (state.duration * 1000)) * 100)) : 0;
+    el.timerbar.style.width = pct + "%";
+  }
+
+  function poll() {
+    return V.api("state", {}).then(function (d) {
+      if (d && d.ok) {
+        offset = d.serverNow - Date.now();
+        state = { phase: d.phase, round: d.round, endsAt: d.endsAt, duration: d.duration || C.DURATION_DEFAULT };
+        render();
+        lastPhase = state.phase;
+      }
+    }).catch(function () { /* сеть моргнула — попробуем ещё раз */ });
+  }
+
+  function submitVote() {
+    if (!state || !selected || submitting) return;
+    submitting = true;
+    el.btnVote.disabled = true;
+    el.btnVote.textContent = "Отправляем…";
+    el.voteMsg.textContent = "";
+    var round = state.round;
+    var choice = selected;
+
+    V.getIp().catch(function () { return ""; }).then(function (ip) {
+      var cand = V.candidateById(choice);
+      return V.api("vote", { round: round, choice: choice, vid: V.voterId(), ip: ip, title: cand ? cand.title : "" });
+    }).then(function (d) {
+      submitting = false;
+      el.btnVote.textContent = "Отдать голос";
+      if (d && d.ok) {
+        setVoted(round, choice);
+        showDone(choice, round);
+        return;
+      }
+      var code = d && d.code;
+      if (code === "already") { setVoted(round, -1); showDone(0, round); return; }
+      if (code === "closed" || code === "not_open") { el.voteMsg.textContent = "Голосование уже завершено."; poll(); return; }
+      el.voteMsg.textContent = "Не получилось отправить голос. Попробуйте ещё раз.";
+      el.btnVote.disabled = false;
+    }).catch(function () {
+      submitting = false;
+      el.btnVote.textContent = "Отдать голос";
+      el.btnVote.disabled = false;
+      el.voteMsg.textContent = "Нет связи. Проверьте интернет и нажмите ещё раз.";
+    });
+  }
+
+  el.btnVote.addEventListener("click", submitVote);
+  setInterval(function () { if (state && state.phase === "open") updateClock(); }, 250);
+
+  if (!V.isDemo && !C.SCRIPT_URL) { show(el.config); return; }
+
+  renderProjects(el.waitProjects, false);
+
+  // Адаптивный опрос: пока голосование не началось — редко, во время
+  // голосования — чаще, после голоса/закрытия — снова редко.
+  // Так меньше запросов к Google Apps Script (у него суточная квота времени).
+  function nextDelay() {
+    var rnd = Math.random();
+    if (V.isDemo) return 400 + rnd * 200;
+    if (!state || state.phase === "idle") return C.POLL_IDLE_MS + rnd * 3000;
+    if (state.phase === "open" && now() <= state.endsAt) return 4000 + rnd * 1200;
+    return 20000 + rnd * 5000;
+  }
+  function loop() {
+    poll().then(function () {
+      setTimeout(loop, nextDelay());
+    });
+  }
+  loop();
+})();
+</script>
+</body>
+</html>

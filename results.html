@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Результаты голосования</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="results">
+<div class="results-stage" id="stage">
+  <div class="r-status">
+    <span id="r-state">Загрузка…</span>
+    <span class="r-clock" id="r-clock"></span>
+  </div>
+  <div class="r-empty" id="r-empty" hidden>
+    <div class="r-big" id="r-empty-big">Голосование ещё не началось</div>
+    <div class="r-sub" id="r-empty-sub">Результаты появятся здесь</div>
+  </div>
+  <div class="r-body" id="r-body" hidden>
+    <div class="r-winner" id="r-winner"></div>
+    <div class="r-list" id="r-list"></div>
+  </div>
+  <div class="r-footer" id="r-footer"></div>
+</div>
+
+<script src="config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/demo.js"></script>
+<script>
+(function () {
+  var V = window.VOTE, C = V.config;
+  var el = {
+    state: document.getElementById("r-state"),
+    clock: document.getElementById("r-clock"),
+    empty: document.getElementById("r-empty"),
+    emptyBig: document.getElementById("r-empty-big"),
+    emptySub: document.getElementById("r-empty-sub"),
+    body: document.getElementById("r-body"),
+    winner: document.getElementById("r-winner"),
+    list: document.getElementById("r-list"),
+    footer: document.getElementById("r-footer")
+  };
+
+  var key = "";
+  var state = null, offset = 0, roundOverride = 0, authOk = V.isDemo;
+
+  function qp(name) { return new URLSearchParams(location.search).get(name) || ""; }
+
+  function gate() {
+    key = qp("k") || "";
+    roundOverride = Number(qp("round")) || 0;
+    if (V.isDemo) { authOk = true; return Promise.resolve(); }
+    if (!C.SCRIPT_URL) { authOk = false; return Promise.resolve(); }
+    return V.sha256hex(key).then(function (h) {
+      authOk = (h === C.RESULT_KEY_SHA256 || h === C.ADMIN_KEY_SHA256);
+    }).catch(function () { authOk = false; });
+  }
+
+  function now() { return Date.now() + offset; }
+
+  function renderEmpty(big, sub) {
+    el.emptyBig.textContent = big;
+    el.emptySub.textContent = sub;
+    el.empty.hidden = false;
+    el.body.hidden = true;
+    el.winner.innerHTML = "";
+    el.list.innerHTML = "";
+  }
+
+  function render(d) {
+    if (!d || !d.ok) return;
+    offset = d.serverNow - Date.now();
+    var phase = d.phase;
+    state = { phase: phase, endsAt: d.endsAt };
+    var isOpen = phase === "open" && now() <= d.endsAt;
+    var round = roundOverride || d.round;
+
+    el.state.textContent = phase === "idle" ? "Голосование ещё не началось"
+      : (isOpen ? "Голосование идёт" : "Голосование завершено");
+    el.clock.textContent = isOpen ? V.fmtClock(d.endsAt - now()) : "";
+
+    if (!round || phase === "idle") {
+      renderEmpty("Голосование ещё не началось", "Результаты появятся здесь");
+      el.footer.innerHTML = "";
+      return;
+    }
+
+    var tally = d.tally || {};
+    var total = 0;
+    C.CANDIDATES.forEach(function (c) { total += (tally[c.id] || 0); });
+
+    if (!total) {
+      renderEmpty(isOpen ? "Голосов пока нет" : "Голосов нет",
+        isOpen ? "Приём голосов открыт" : "В этом раунде никто не проголосовал");
+      el.footer.innerHTML = "";
+      return;
+    }
+
+    var rows = C.CANDIDATES.map(function (c) {
+      return { c: c, n: tally[c.id] || 0 };
+    }).sort(function (a, b) { return b.n - a.n || a.c.id - b.c.id; });
+
+    var top = rows[0];
+    var maxN = Math.max(1, top.n);
+    var pct = Math.round((top.n / total) * 100);
+
+    el.winner.innerHTML =
+      '<div class="r-crown">🏆</div>' +
+      '<div class="r-label">Победитель</div>' +
+      '<div class="r-title">' + V.escapeHtml(top.c.title) + '</div>' +
+      '<div class="r-votes"><b>' + top.n + '</b> ' + V.votesWord(top.n) + ' · ' + pct + '%</div>';
+
+    el.list.innerHTML = "";
+    rows.slice(1).forEach(function (r, i) {
+      var row = document.createElement("div");
+      row.className = "r-row";
+      var p = Math.round((r.n / maxN) * 100);
+      var pc = Math.round((r.n / total) * 100);
+      row.innerHTML =
+        '<span class="r-pos">' + (i + 2) + '</span>' +
+        '<span class="r-main">' +
+          '<span class="r-name">' + V.escapeHtml(r.c.title) + '</span>' +
+          '<span class="r-bar"><i style="width:' + p + '%"></i></span>' +
+        '</span>' +
+        '<span class="r-count">' + r.n + '<small>' + pc + '%</small></span>';
+      el.list.appendChild(row);
+    });
+
+    el.empty.hidden = true;
+    el.body.hidden = false;
+
+    var t = new Date();
+    var hh = ("0" + t.getHours()).slice(-2), mm = ("0" + t.getMinutes()).slice(-2), ss = ("0" + t.getSeconds()).slice(-2);
+    el.footer.innerHTML = '<span>Раунд ' + round + '</span><span>Всего голосов: <b>' + total + '</b> · обновлено ' + hh + ':' + mm + ':' + ss + '</span>';
+  }
+
+  function poll() {
+    if (!authOk) {
+      el.state.textContent = "Страница результатов недоступна";
+      renderEmpty("Нет доступа", "Откройте страницу по правильной ссылке (с ключом k=…)");
+      return Promise.resolve();
+    }
+    var p = { sub: "results" };
+    if (roundOverride) p.round = roundOverride;
+    // в демо-режиме достаточно action=admin; в бою передаём ключ
+    if (!V.isDemo) p.key = key;
+    return V.api(V.isDemo ? "admin" : "results", p).then(function (d) {
+      if (d && d.ok === false && d.code === "forbidden") {
+        authOk = false;
+        el.state.textContent = "Страница результатов недоступна";
+        renderEmpty("Нет доступа", "Проверьте ссылку с ключом k=…");
+        return;
+      }
+      render(d);
+    }).catch(function () {
+      if (!el.body || el.body.hidden) el.state.textContent = "Нет связи с сервером…";
+    });
+  }
+
+  setInterval(function () {
+    if (state && state.phase === "open") el.clock.textContent = V.fmtClock(state.endsAt - now());
+  }, 500);
+
+  gate().then(function () {
+    if (!authOk) { poll(); return; }
+    poll();
+    setInterval(poll, C.POLL_RESULTS_MS);
+  });
+})();
+</script>
+</body>
+</html>

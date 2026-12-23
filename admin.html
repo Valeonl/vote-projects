@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Пульт голосования</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">Пульт ведущего</div>
+
+  <!-- ввод ключа -->
+  <section id="screen-gate" class="card center" hidden>
+    <div class="wait-emoji">🔐</div>
+    <h1>Пульт ведущего</h1>
+    <p class="sub">Введите ключ доступа (он в вашем личном сообщении).</p>
+    <input class="input" id="key-input" type="password" autocomplete="off" placeholder="Ключ доступа" style="text-align:center;">
+    <button class="btn" id="key-go">Войти</button>
+    <div class="notice" id="gate-msg"></div>
+  </section>
+
+  <!-- пульт -->
+  <section id="screen-panel" hidden>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <span class="pill idle" id="phase-pill">не начато</span>
+        <span class="clock" id="clock" style="font-size:22px;"></span>
+      </div>
+      <div class="statgrid">
+        <div class="stat"><div class="k">Раунд</div><div class="v" id="st-round">0</div></div>
+        <div class="stat"><div class="k">Голосов</div><div class="v" id="st-total">0</div></div>
+        <div class="stat"><div class="k">Осталось</div><div class="v" id="st-left">—</div></div>
+      </div>
+
+      <label class="fld" for="dur">Длительность голосования</label>
+      <select class="input" id="dur">
+        <option value="60">1 минута</option>
+        <option value="120" selected>2 минуты</option>
+        <option value="180">3 минуты</option>
+        <option value="300">5 минут</option>
+      </select>
+
+      <div class="row">
+        <button class="btn" id="btn-start" style="flex:1 1 220px;">▶ Запустить голосование</button>
+        <button class="btn ghost" id="btn-stop" style="flex:1 1 140px;">■ Закрыть сейчас</button>
+      </div>
+      <div class="row">
+        <button class="btn danger small" id="btn-reset">Сбросить все голоса</button>
+        <span class="notice" id="panel-msg" style="margin-top:10px;"></span>
+      </div>
+
+      <div class="tally" id="tally"></div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <h2>Ссылки</h2>
+      <div class="linkbox">Для голосующих:<br><b id="voters-url">—</b></div>
+      <div class="linkbox">Результаты (особая ссылка):<br><b id="results-url">—</b></div>
+      <div class="linkbox">Для PowerPoint (Вставка → Надстройки → Web Viewer):<br><b id="embed-code">—</b></div>
+      <div class="row">
+        <button class="btn ghost small" id="btn-copy-voters">Копировать ссылку для голосующих</button>
+        <button class="btn ghost small" id="btn-copy-results">Копировать ссылку результатов</button>
+      </div>
+      <div class="notice">Результаты обновляются сами. Карточку можно вставить в PowerPoint как веб-фрагмент (iframe) — она сама подстроится под размер окна.</div>
+    </div>
+  </section>
+</div>
+
+<script src="config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/demo.js"></script>
+<script>
+(function () {
+  var V = window.VOTE, C = V.config;
+  var el = {};
+  ["screen-gate","screen-panel","key-input","key-go","gate-msg","phase-pill","clock","st-round","st-total","st-left",
+   "dur","btn-start","btn-stop","btn-reset","panel-msg","tally","voters-url","results-url","embed-code",
+   "btn-copy-voters","btn-copy-results"].forEach(function (id) {
+    el[id.replace(/-([a-z])/g, function (_, c) { return c.toUpperCase(); })] = document.getElementById(id);
+  });
+
+  var adminKey = "";
+  var state = null, offset = 0, busy = false;
+
+  function now() { return Date.now() + offset; }
+  function baseUrl() { return location.href.replace(/[^/]*$/, ""); }
+
+  function showGate(msg) {
+    el.screenGate.hidden = false;
+    el.screenPanel.hidden = true;
+    el.gateMsg.textContent = msg || "";
+  }
+  function showPanel() {
+    el.screenGate.hidden = true;
+    el.screenPanel.hidden = false;
+    el.votersUrl.textContent = baseUrl();
+    var rurl = baseUrl() + "results.html?k=" + encodeURIComponent(adminKey);
+    el.resultsUrl.textContent = rurl;
+    el.embedCode.textContent = '<iframe src="' + rurl + '" width="1280" height="720" frameborder="0" allowfullscreen></iframe>';
+    poll();
+    pollResults();
+    setInterval(poll, 2000);
+    setInterval(pollResults, 2000);
+    setInterval(tick, 250);
+  }
+
+  function checkKey(k) {
+    if (V.isDemo) return Promise.resolve(true);
+    return V.sha256hex(k).then(function (h) { return h === C.ADMIN_KEY_SHA256; }).catch(function () { return false; });
+  }
+
+  function tryEnter(k, fromHash) {
+    if (!k) { showGate(); return; }
+    checkKey(k).then(function (ok) {
+      if (!ok) { showGate("Неверный ключ"); return; }
+      adminKey = k;
+      try { sessionStorage.setItem("vp_admin_key", k); } catch (e) {}
+      showPanel();
+    });
+  }
+
+  function pill(phase, isOpen) {
+    el.phasePill.className = "pill " + (phase === "open" && isOpen ? "open" : (phase === "idle" ? "idle" : "closed"));
+    el.phasePill.textContent = phase === "idle" ? "не начато" : (phase === "open" && isOpen ? "идёт голосование" : "завершено");
+  }
+
+  function poll() {
+    return V.api("state", {}).then(function (d) {
+      if (!d || !d.ok) return;
+      offset = d.serverNow - Date.now();
+      state = { phase: d.phase, round: d.round, endsAt: d.endsAt, duration: d.duration };
+      renderState();
+    }).catch(function () {});
+  }
+
+  function renderState() {
+    if (!state) return;
+    var isOpen = state.phase === "open" && now() <= state.endsAt;
+    pill(state.phase, isOpen);
+    el.stRound.textContent = state.round || 0;
+    el.stLeft.textContent = isOpen ? V.fmtClock(state.endsAt - now()) : "—";
+    el.clock.textContent = isOpen ? V.fmtClock(state.endsAt - now()) : "";
+    el.btnStart.disabled = busy;
+    el.btnStart.textContent = isOpen ? "▶ Запустить заново (новый раунд)" : "▶ Запустить голосование";
+    el.btnStop.disabled = busy || !isOpen;
+  }
+
+  function tick() {
+    if (!state) return;
+    var isOpen = state.phase === "open" && now() <= state.endsAt;
+    if (isOpen) { el.stLeft.textContent = V.fmtClock(state.endsAt - now()); el.clock.textContent = V.fmtClock(state.endsAt - now()); }
+  }
+
+  function pollResults() {
+    return V.api("admin", { sub: "results", key: adminKey }).then(function (d) {
+      if (!d || !d.ok) return;
+      offset = d.serverNow - Date.now();
+      var tally = d.tally || {}, total = 0;
+      C.CANDIDATES.forEach(function (c) { total += (tally[c.id] || 0); });
+      el.stTotal.textContent = total;
+      var rows = C.CANDIDATES.map(function (c) { return { c: c, n: tally[c.id] || 0 }; })
+        .sort(function (a, b) { return b.n - a.n || a.c.id - b.c.id; });
+      var maxN = Math.max(1, rows[0].n);
+      el.tally.innerHTML = "";
+      rows.forEach(function (r) {
+        var d2 = document.createElement("div");
+        d2.className = "trow" + (r.n === rows[0].n && total > 0 ? " lead" : "");
+        d2.innerHTML = '<span class="ttl">' + V.escapeHtml(r.c.title) + '</span>' +
+          '<span class="tn">' + r.n + '</span>';
+        el.tally.appendChild(d2);
+      });
+    }).catch(function () {});
+  }
+
+  function admin(sub, extra) {
+    if (busy) return;
+    busy = true;
+    renderState();
+    el.panelMsg.textContent = "";
+    var p = Object.assign({ sub: sub, key: adminKey }, extra || {});
+    V.api("admin", p).then(function (d) {
+      busy = false;
+      if (d && d.ok) {
+        if (d.round !== undefined) {
+          offset = d.serverNow - Date.now();
+          state = { phase: d.phase, round: d.round, endsAt: d.endsAt, duration: d.duration || state.duration };
+        }
+        renderState();
+        pollResults();
+      } else {
+        el.panelMsg.textContent = "Ошибка: " + ((d && (d.code || d.error)) || "нет ответа");
+        renderState();
+      }
+    }).catch(function () {
+      busy = false;
+      el.panelMsg.textContent = "Нет связи с сервером.";
+      renderState();
+    });
+  }
+
+  el["keyGo"].addEventListener("click", function () { tryEnter(el["keyInput"].value.trim()); });
+  el["keyInput"].addEventListener("keydown", function (e) { if (e.key === "Enter") tryEnter(el["keyInput"].value.trim()); });
+
+  el.btnStart.addEventListener("click", function () {
+    var dur = Number(el.dur.value) || C.DURATION_DEFAULT;
+    admin("start", { duration: dur });
+  });
+  el.btnStop.addEventListener("click", function () { admin("stop"); });
+  el.btnReset.addEventListener("click", function () {
+    if (!confirm("Удалить все голоса и вернуть голосование в состояние «не начато»?")) return;
+    admin("reset");
+  });
+  el.btnCopyVoters.addEventListener("click", function () { copy(el.votersUrl.textContent); });
+  el.btnCopyResults.addEventListener("click", function () { copy(el.resultsUrl.textContent); });
+
+  function copy(text) {
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { el.panelMsg.textContent = "Скопировано ✓"; });
+  }
+
+  // вход: ключ в #хэше, в sessionStorage или в поле
+  var hashKey = (location.hash || "").replace(/^#/, "");
+  if (V.isDemo) {
+    // в демо-режиме ключ не нужен
+    el.keyInput.value = "demo";
+    tryEnter("demo");
+  } else if (hashKey) {
+    tryEnter(decodeURIComponent(hashKey), true);
+  } else {
+    var saved = "";
+    try { saved = sessionStorage.getItem("vp_admin_key") || ""; } catch (e) {}
+    tryEnter(saved);
+  }
+})();
+</script>
+</body>
+</html>
