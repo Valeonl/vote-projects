@@ -83,6 +83,7 @@
   var selected = 0;
   var submitting = false;
   var lastPhase = "";
+  var seq = 0, applied = 0;   // защита от ответов, пришедших не по порядку
 
   function now() { return Date.now() + offset; }
 
@@ -184,8 +185,12 @@
   }
 
   function poll() {
+    var my = ++seq;
     return V.api("state", {}).then(function (d) {
+      // ответ, выданный на состояние ДО нашего голоса/старта, не должен затирать экран
+      if (my < applied) return;
       if (d && d.ok) {
+        applied = my;
         offset = d.serverNow - Date.now();
         state = { phase: d.phase, round: d.round, endsAt: d.endsAt, duration: d.duration || C.DURATION_DEFAULT };
         render();
@@ -202,6 +207,7 @@
     el.voteMsg.textContent = "";
     var round = state.round;
     var choice = selected;
+    var my = ++seq;
 
     V.getIp().catch(function () { return ""; }).then(function (ip) {
       var cand = V.candidateById(choice);
@@ -209,6 +215,7 @@
     }).then(function (d) {
       submitting = false;
       el.btnVote.textContent = "Отдать голос";
+      if (my > applied) applied = my;
       if (d && d.ok) {
         setVoted(round, choice);
         showDone(choice, round);
@@ -241,8 +248,8 @@
     var rnd = Math.random();
     if (V.isDemo) return 400 + rnd * 200;
     if (!state || state.phase === "idle") return C.POLL_IDLE_MS + rnd * 3000;
-    if (state.phase === "open" && now() <= state.endsAt) return 4000 + rnd * 1200;
-    return 20000 + rnd * 5000;
+    if (state.phase === "open" && now() <= state.endsAt) return 6000 + rnd * 1500;
+    return 25000 + rnd * 6000;
   }
   function loop() {
     poll().then(function () {
