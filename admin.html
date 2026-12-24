@@ -34,13 +34,21 @@
         <div class="stat"><div class="k">Осталось</div><div class="v" id="st-left">—</div></div>
       </div>
 
-      <label class="fld" for="dur">Длительность голосования</label>
-      <select class="input" id="dur">
-        <option value="60">1 минута</option>
-        <option value="120" selected>2 минуты</option>
-        <option value="180">3 минуты</option>
-        <option value="300">5 минут</option>
-      </select>
+      <label class="fld" for="dur-min">Длительность голосования — любое время (мин : сек)</label>
+      <div class="row" style="align-items:center;gap:8px;">
+        <input class="input" id="dur-min" type="number" min="0" max="60" step="1" value="2" style="width:92px;text-align:center;">
+        <span class="notice" style="margin-top:0;">мин</span>
+        <input class="input" id="dur-sec" type="number" min="0" max="59" step="1" value="0" style="width:92px;text-align:center;">
+        <span class="notice" style="margin-top:0;">сек</span>
+      </div>
+      <div class="row" style="gap:8px;margin-top:10px;">
+        <button class="btn ghost small" type="button" data-dur="60">1:00</button>
+        <button class="btn ghost small" type="button" data-dur="120">2:00</button>
+        <button class="btn ghost small" type="button" data-dur="180">3:00</button>
+        <button class="btn ghost small" type="button" data-dur="300">5:00</button>
+        <button class="btn ghost small" type="button" data-dur="450">7:30</button>
+      </div>
+      <div class="notice">Отсчёт идёт от момента нажатия «Запустить» с учётом задержки сети и загрузки — таймер у голосующих и здесь одинаковый. Если нужно «с запасом», просто поставьте время побольше (например, 2:30).</div>
 
       <div class="row">
         <button class="btn" id="btn-start" style="flex:1 1 220px;">▶ Запустить голосование</button>
@@ -76,7 +84,7 @@
   var V = window.VOTE, C = V.config;
   var el = {};
   ["screen-gate","screen-panel","key-input","key-go","gate-msg","phase-pill","clock","st-round","st-total","st-left",
-   "dur","btn-start","btn-stop","btn-reset","panel-msg","tally","voters-url","results-url","embed-code",
+   "dur-min","dur-sec","btn-start","btn-stop","btn-reset","panel-msg","tally","voters-url","results-url","embed-code",
    "btn-copy-voters","btn-copy-results"].forEach(function (id) {
     el[id.replace(/-([a-z])/g, function (_, c) { return c.toUpperCase(); })] = document.getElementById(id);
   });
@@ -212,9 +220,23 @@
   el["keyGo"].addEventListener("click", function () { tryEnter(el["keyInput"].value.trim()); });
   el["keyInput"].addEventListener("keydown", function (e) { if (e.key === "Enter") tryEnter(el["keyInput"].value.trim()); });
 
+  function readDuration() {
+    var m = Math.max(0, Math.min(60, Math.round(Number(el.durMin.value) || 0)));
+    var s = Math.max(0, Math.min(59, Math.round(Number(el.durSec.value) || 0)));
+    var total = m * 60 + s;
+    if (total < 10) total = 10;          // минимум 10 секунд (ограничение сервера)
+    if (total > 3600) total = 3600;
+    return total;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-dur]"), function (b) {
+    b.addEventListener("click", function () {
+      var t = Number(b.getAttribute("data-dur"));
+      el.durMin.value = Math.floor(t / 60);
+      el.durSec.value = t % 60;
+    });
+  });
   el.btnStart.addEventListener("click", function () {
-    var dur = Number(el.dur.value) || C.DURATION_DEFAULT;
-    admin("start", { duration: dur });
+    admin("start", { duration: readDuration() });
   });
   el.btnStop.addEventListener("click", function () { admin("stop"); });
   el.btnReset.addEventListener("click", function () {
