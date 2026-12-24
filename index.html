@@ -26,7 +26,7 @@
       <p class="sub" id="wait-sub">Как только ведущий запустит голосование, эта страница обновится сама.</p>
     </div>
     <div class="projects" id="wait-projects"></div>
-    <div class="center"><span class="wait-hint"><span class="pulse"></span><span id="wait-pulse">Ожидаем запуск</span></span></div>
+    <div class="center"><span class="wait-hint" id="wait-hint"><span class="pulse-mandarin" aria-hidden="true">🍊</span><span id="wait-pulse">Ожидаем запуск</span></span></div>
   </section>
 
   <!-- голосование открыто -->
@@ -66,6 +66,7 @@
     waitTitle: document.getElementById("wait-title"),
     waitSub: document.getElementById("wait-sub"),
     waitPulse: document.getElementById("wait-pulse"),
+    waitHint: document.getElementById("wait-hint"),
     waitProjects: document.getElementById("wait-projects"),
     voteProjects: document.getElementById("vote-projects"),
     btnVote: document.getElementById("btn-vote"),
@@ -149,6 +150,7 @@
       el.waitTitle.textContent = "Голосование завершено";
       el.waitSub.textContent = "Вы не успели проголосовать. Результаты — на экране ведущего.";
       el.waitPulse.textContent = "Голосование закрыто";
+      el.waitHint.classList.add("is-closed");
       el.waitProjects.innerHTML = "";
       renderProjects(el.waitProjects, false);
       show(el.wait);
@@ -160,6 +162,7 @@
     el.waitTitle.textContent = "Голосование ещё не начато";
     el.waitSub.textContent = "Как только ведущий запустит голосование, эта страница обновится сама.";
     el.waitPulse.textContent = "Ожидаем запуск";
+    el.waitHint.classList.remove("is-closed");
     el.waitProjects.innerHTML = "";
     renderProjects(el.waitProjects, false);
     show(el.wait);

@@ -102,24 +102,48 @@
       return { c: c, n: tally[c.id] || 0 };
     }).sort(function (a, b) { return b.n - a.n || a.c.id - b.c.id; });
 
-    var top = rows[0];
-    var maxN = Math.max(1, top.n);
-    var pct = Math.round((top.n / total) * 100);
+    var maxN = Math.max(1, rows[0].n);
+    // при равном счёте в рамку победителей попадают все, у кого столько же голосов
+    var winners = rows.filter(function (r) { return r.n === rows[0].n; });
+    var rest = rows.slice(winners.length);
+    var multi = winners.length > 1;
 
-    el.winner.innerHTML =
-      '<div class="r-crown">🏆</div>' +
-      '<div class="r-label">Победитель</div>' +
-      '<div class="r-title">' + V.escapeHtml(top.c.title) + '</div>' +
-      '<div class="r-votes"><b>' + top.n + '</b> ' + V.votesWord(top.n) + ' · ' + pct + '%</div>';
+    el.body.classList.toggle("multi", multi);
+    el.body.classList.toggle("many", winners.length >= 3);
+    el.body.classList.toggle("solo", rest.length === 0);
+
+    if (!multi) {
+      var top = winners[0];
+      var pct = Math.round((top.n / total) * 100);
+      el.winner.innerHTML =
+        '<div class="r-crown">🏆</div>' +
+        '<div class="r-label">Победитель</div>' +
+        '<div class="r-title">' + V.escapeHtml(top.c.title) + '</div>' +
+        '<div class="r-votes"><b>' + top.n + '</b> ' + V.votesWord(top.n) + ' · ' + pct + '%</div>';
+    } else {
+      var wHtml = '<div class="r-crown">🏆</div>' +
+        '<div class="r-label">Победители · равный счёт</div>' +
+        '<div class="r-winners">';
+      winners.forEach(function (w) {
+        var wpct = Math.round((w.n / total) * 100);
+        wHtml += '<div class="r-w-item">' +
+          '<div class="r-w-name">' + V.escapeHtml(w.c.title) + '</div>' +
+          '<div class="r-w-n"><b>' + w.n + '</b> ' + V.votesWord(w.n) + ' · ' + wpct + '%</div>' +
+        '</div>';
+      });
+      wHtml += '</div>';
+      el.winner.innerHTML = wHtml;
+    }
 
     el.list.innerHTML = "";
-    rows.slice(1).forEach(function (r, i) {
+    el.list.hidden = (rest.length === 0);
+    rest.forEach(function (r, i) {
       var row = document.createElement("div");
       row.className = "r-row";
       var p = Math.round((r.n / maxN) * 100);
       var pc = Math.round((r.n / total) * 100);
       row.innerHTML =
-        '<span class="r-pos">' + (i + 2) + '</span>' +
+        '<span class="r-pos">' + (winners.length + i + 1) + '</span>' +
         '<span class="r-main">' +
           '<span class="r-name">' + V.escapeHtml(r.c.title) + '</span>' +
           '<span class="r-bar"><i style="width:' + p + '%"></i></span>' +

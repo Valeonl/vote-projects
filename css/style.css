@@ -72,6 +72,20 @@ p.sub { color: var(--muted); margin: 0 0 18px; font-size: 15px; line-height: 1.5
   0%, 100% { opacity: 0.25; transform: scale(0.85); }
   50% { opacity: 1; transform: scale(1.15); }
 }
+
+/* пульсирующий мандарин в ожидании старта */
+.pulse-mandarin {
+  display: inline-block;
+  font-size: 24px;
+  line-height: 1;
+  margin-right: 8px;
+  animation: mandarin 1.5s infinite ease-in-out;
+}
+@keyframes mandarin {
+  0%, 100% { transform: scale(0.88) rotate(-8deg); opacity: 0.65; }
+  50% { transform: scale(1.22) rotate(8deg); opacity: 1; }
+}
+.wait-hint.is-closed .pulse-mandarin { animation: none; opacity: 0.75; }
 .wait-hint {
   display: inline-flex; align-items: center;
   font-size: 13px; color: var(--muted);
@@ -224,6 +238,22 @@ body.results {
 .r-winner .r-title { font-size: 2.35em; font-weight: 800; line-height: 1.08; margin-bottom: 0.45em; }
 .r-winner .r-votes { font-size: 1.1em; color: var(--text); opacity: 0.9; }
 .r-winner .r-votes b { font-size: 1.6em; color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 0.15em; }
+/* несколько победителей при равном счёте */
+.r-body.multi .r-winner { flex: 0 0 54%; }
+.r-body.multi.many .r-winner { flex: 0 0 58%; }
+.r-body.solo .r-winner { flex: 1 1 100%; }
+.r-winners { display: flex; flex-direction: column; gap: 0.85em; }
+.r-w-item { border-left: 0.22em solid var(--accent); padding-left: 0.7em; }
+.r-w-name { font-size: 1.5em; font-weight: 800; line-height: 1.12; }
+.r-w-n { font-size: 0.9em; color: var(--text); opacity: 0.9; margin-top: 0.3em; }
+.r-w-n b { color: var(--accent); font-size: 1.25em; font-variant-numeric: tabular-nums; margin-right: 0.1em; }
+.r-body.many .r-winner { padding: 1.2em 1.2em; }
+.r-body.many .r-crown { font-size: 1.8em; }
+.r-body.many .r-winners { gap: 0.7em; }
+.r-body.many .r-w-name { font-size: 1.18em; }
+.r-body.many .r-w-n { font-size: 0.82em; }
+.r-body.solo .r-winners { display: grid; grid-template-columns: 1fr 1fr; gap: 1em 1.8em; }
+.r-body.solo .r-w-name { font-size: 1.3em; }
 
 .r-list { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 0.95em; min-width: 0; }
 .r-row { display: flex; align-items: center; gap: 0.8em; }
